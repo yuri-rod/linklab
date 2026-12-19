@@ -5,9 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"log"
-	"math/rand"
+	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -101,14 +103,26 @@ func handleShorten(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		http.Error(w, "corpo excede 64 KiB", http.StatusRequestEntityTooLarge)
+		return
+	}
 	var req shortenRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err != nil || json.Unmarshal(body, &req) != nil {
 		http.Error(w, "corpo inválido", http.StatusBadRequest)
 		return
 	}
 	req.URL = strings.TrimSpace(req.URL)
 	if req.URL == "" {
 		http.Error(w, "url obrigatória", http.StatusBadRequest)
+		return
+	}
+
+	target, err := url.Parse(req.URL)
+	if err != nil || target.Hostname() == "" || (target.Scheme != "http" && target.Scheme != "https") {
+		http.Error(w, "informe uma URL HTTP ou HTTPS com domínio", http.StatusBadRequest)
 		return
 	}
 
@@ -225,10 +239,9 @@ func writeJSON(w http.ResponseWriter, v interface{}, status int) {
 
 func generateCode(n int) string {
 	const chars = "abcdefghijkmnpqrstuvwxyz23456789"
-	rand.Seed(time.Now().UnixNano())
 	b := make([]byte, n)
 	for i := range b {
-		b[i] = chars[rand.Intn(len(chars))]
+		b[i] = chars[rand.IntN(len(chars))]
 	}
 	return string(b)
 }

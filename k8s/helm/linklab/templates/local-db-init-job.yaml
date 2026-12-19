@@ -12,7 +12,7 @@ spec:
       restartPolicy: OnFailure
       containers:
         - name: db-init
-          image: postgres:16-alpine
+          image: {{ .Values.postgres.image | quote }}
           imagePullPolicy: IfNotPresent
           env:
             - name: PGPASSWORD

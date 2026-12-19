@@ -1,8 +1,12 @@
-# LinkLab — Encurtador de Links + Analytics
+# LinkLab, encurtador de links com estatísticas
 
 Projeto hands-on baseado no guia "LAB SRE / DEVOPS". Inclui API em Go, worker de analytics em Python, frontend web, CLI em Bash, Lambda de preview, manifests Kubernetes, Helm chart, Terraform/Terragrunt, Ansible e Packer.
 
 ## Rodar tudo local (sem AWS)
+Copie `.env.example` para `.env`. Defina `POSTGRES_PASSWORD`, `DATABASE_URL` e `GRAFANA_ADMIN_PASSWORD`. A URL precisa usar o host `postgres` dentro do Compose, o banco `linklab` e a senha configurada. Preserve o arquivo se já estiver configurado.
+
+Se já usa o Grafana 11, faça backup do volume `grafana-data` antes de iniciar a versão 13. Os dados do PostgreSQL continuam na versão principal 16. O ambiente local usa a imagem comunitária do LocalStack 4.14.0 para funcionar sem token do serviço.
+
 1. Suba o stack completo:
    ```bash
    make compose-up
@@ -30,7 +34,7 @@ Projeto hands-on baseado no guia "LAB SRE / DEVOPS". Inclui API em Go, worker de
 - Frontend: `http://localhost:8088`
 - API: `http://localhost:8080`
 - Prometheus: `http://localhost:9090`
-- Grafana: `http://localhost:3000` (`admin` / `admin`)
+- Grafana: `http://localhost:3000` (usuário `admin` por padrão e senha definida em `GRAFANA_ADMIN_PASSWORD`)
 - LocalStack (AWS local): `http://localhost:4566`
 
 ## Serviços
@@ -43,10 +47,12 @@ Projeto hands-on baseado no guia "LAB SRE / DEVOPS". Inclui API em Go, worker de
 - **Grafana**: dashboard local com datasource Prometheus provisionado automaticamente.
 - **LocalStack**: emula S3/Lambda para continuar o lab sem conta AWS disponível.
 
+O endpoint `POST /shorten` aceita um único objeto JSON com a propriedade `url`. Use uma URL absoluta HTTP ou HTTPS, por exemplo `{"url":"https://example.org/guia"}`. O limite para o corpo da requisição é 64 KiB.
+
 ## Docker Compose
 Arquivo `docker-compose.yml` fornece o stack local completo. Imagens são construídas automaticamente no `make compose-up`.
 
-## Documentacao PT-BR
+## Documentação em português
 - Guia principal: `docs/README.pt-BR.md`
 - Onboarding rapido (5 min): `docs/ONBOARDING-5MIN.pt-BR.md`
 - Guia da aplicacao: `docs/GUIA-APP.pt-BR.md`
@@ -136,7 +142,15 @@ Notas:
 - Config Thanos S3 em `monitoring/thanos-s3.yaml`.
 
 ## CI/CD (Fase 7)
-- GitHub Actions pipeline em `.github/workflows/ci.yml` (testes Go/Python, build e push para ECR, atualização de Helm).
+O [workflow](.github/workflows/ci.yml) testa a API em Go 1.27 e o worker em Python 3.15. Para repetir os testes localmente, crie um ambiente virtual e execute na raiz do repositório.
+
+```bash
+(cd api && go test -race ./... && go vet ./...)
+python -m pip install -r worker/requirements.txt
+(cd worker && python -m unittest discover -v)
+```
+
+O job de publicação só roda após os testes em um push para `main` com os segredos `AWS_ACCOUNT_ID`, `AWS_ACCESS_KEY_ID` e `AWS_SECRET_ACCESS_KEY` configurados. Ele publica as imagens no ECR e precisa de acesso de escrita ao repositório para atualizar as tags do Helm de desenvolvimento.
 
 ## Variáveis / Credenciais
 - API/Worker esperam `DATABASE_URL` e `REDIS_URL`.

@@ -47,5 +47,5 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: ping
-              image: curlimages/curl:8.8.0
-              args: ["curl", "http://linklab-api/health"]
+              image: curlimages/curl:8.24.0
+              args: ["--fail", "--silent", "--show-error", "http://linklab-api/health"]

@@ -1,4 +1,3 @@
-import json
 import logging
 import os
 import signal
@@ -9,59 +8,60 @@ from datetime import datetime, timezone
 import psycopg2
 import redis
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
-    stream=sys.stdout,
-)
 logger = logging.getLogger(__name__)
 
-REDIS_URL = os.environ.get("REDIS_URL")
-DATABASE_URL = os.environ.get("DATABASE_URL")
 
-if not REDIS_URL or not DATABASE_URL:
-    logger.error("REDIS_URL e DATABASE_URL são obrigatórios")
-    sys.exit(1)
+def process_click(queue, conn):
+    event = queue.brpop("clicks", timeout=5)
+    if not event:
+        return
 
-r = redis.from_url(REDIS_URL)
-conn = psycopg2.connect(DATABASE_URL)
-conn.autocommit = False
+    code = event[1].decode()
+    with conn, conn.cursor() as cur:
+        cur.execute(
+            "INSERT INTO clicks (code, clicked_at) VALUES (%s, %s)",
+            (code, datetime.now(timezone.utc)),
+        )
+    logger.info("Click registrado: %s", code)
 
-stop = False
 
-def handle_exit(signum, frame):
-    global stop
-    stop = True
-    logger.info("Encerrando worker...")
+def main():
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        stream=sys.stdout,
+    )
+    redis_url = os.environ.get("REDIS_URL")
+    database_url = os.environ.get("DATABASE_URL")
+    if not redis_url or not database_url:
+        logger.error("REDIS_URL e DATABASE_URL são obrigatórios")
+        return 1
 
-signal.signal(signal.SIGINT, handle_exit)
-signal.signal(signal.SIGTERM, handle_exit)
+    stop = False
 
-logger.info("Worker iniciado. Aguardando eventos na lista 'clicks'...")
+    def handle_exit(signum, frame):
+        nonlocal stop
+        stop = True
+        logger.info("Encerrando worker...")
 
-while not stop:
-    try:
-        result = r.brpop("clicks", timeout=5)
-        if result:
-            _, code = result
-            code = code.decode()
-            with conn.cursor() as cur:
-                cur.execute(
-                    "INSERT INTO clicks (code, clicked_at) VALUES (%s, %s)",
-                    (code, datetime.now(timezone.utc)),
-                )
-            conn.commit()
-            logger.info("Click registrado: %s", code)
-    except psycopg2.Error as e:
-        logger.error("Erro no banco: %s", e)
-        conn.rollback()
-        time.sleep(1)
-    except redis.RedisError as e:
-        logger.error("Erro no Redis: %s", e)
-        time.sleep(1)
-    except Exception as e:
-        logger.exception("Erro inesperado: %s", e)
-        time.sleep(1)
+    signal.signal(signal.SIGINT, handle_exit)
+    signal.signal(signal.SIGTERM, handle_exit)
 
-conn.close()
-logger.info("Worker finalizado")
+    with redis.from_url(redis_url) as queue:
+        conn = psycopg2.connect(database_url)
+        try:
+            logger.info("Worker iniciado. Aguardando eventos na lista 'clicks'...")
+            while not stop:
+                try:
+                    process_click(queue, conn)
+                except (psycopg2.Error, redis.RedisError, UnicodeDecodeError) as exc:
+                    logger.error("Erro ao processar clique: %s", exc)
+                    time.sleep(1)
+        finally:
+            conn.close()
+    logger.info("Worker finalizado")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -22,11 +22,11 @@ worker:
 
 postgres:
   enabled: true
-  image: postgres:16-alpine
+  image: postgres:16.16-alpine
   database: linklab
   username: linklab
   password: "CHANGEME_LOCAL_PASSWORD"
 
 redis:
   enabled: true
-  image: redis:7-alpine
+  image: redis:7.4.12-alpine
